@@ -2,8 +2,8 @@
 
 ## Team
 | Name | Role | GitHub |
-\n| Mahan | Leader | mwahan18 |
-\n| danyal | Assistant | danyalhyati-oss |
+| Mahan | Leader | mwahan18 |
+| danyal | Assistant | danyalhyati-oss |
 
 ## Description
 A terminal quiz program. It reads multiple-choice and true/false questions from a JSON file
