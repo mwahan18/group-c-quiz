@@ -1,45 +1,114 @@
-"""All classes of the quiz project: Question hierarchy, Player, Quiz, Leaderboard."""
+"""All domain classes of the Online Quiz.
+
+Question (base)
+ |- MultipleChoice   2 points, answered with an option number (1-4)
+ |- TrueFalse        1 point,  answered with True / False
+QuizResult           one finished quiz
+Player               a name plus the history of that player's results
+Quiz                 the question bank + the quiz run (manager class)
+Leaderboard          all saved results, ranking and statistics
+"""
+from __future__ import annotations
+
 import random
 from datetime import datetime
 
+import api
+import storage
 
+DIFFICULTIES = ("easy", "medium", "hard")
+
+
+class QuizError(Exception):
+    """Base class for problems the menu should show as an error message."""
+
+
+class OnlineUnavailableError(QuizError):
+    """The internet / API could not be used."""
+
+
+def _to_bool(value) -> bool:
+    """Convert True/False or text such as 'true', 'F', 'yes' to a bool."""
+    if isinstance(value, bool):
+        return value
+    text = str(value).strip().lower()
+    if text in ("true", "t", "yes", "y", "1"):
+        return True
+    if text in ("false", "f", "no", "n", "0"):
+        return False
+    raise ValueError(f"cannot read {value!r} as True/False")
+
+
+# --------------------------------------------------------------------------
+# Questions
+# --------------------------------------------------------------------------
 class Question:
-    """Base class (parent) for all question types."""
+    """Base class (parent) of every question type."""
+
+    _registry: dict[str, type] = {}  # type name -> class, filled automatically
+
+    def __init_subclass__(cls, **kwargs):
+        super().__init_subclass__(**kwargs)
+        Question._registry[cls.__name__] = cls
 
     def __init__(self, text, category, difficulty, correct_answer):
-        self.text = text                      # goes through the property below
+        self.text = text              # validated by the properties below
         self.category = category
         self.difficulty = difficulty
         self.correct_answer = correct_answer
 
+    # ---- encapsulation ----
     @property
-    def text(self):
+    def text(self) -> str:
         return self._text
 
     @text.setter
     def text(self, value):
-        if not str(value).strip():
-            raise ValueError("question text cannot be empty")
-        self._text = str(value).strip()
+        value = str(value).strip()
+        if not value:
+            raise ValueError("question text must not be empty")
+        self._text = value
 
-    # ---- methods every child must override (polymorphism) ----
-    def check_answer(self, answer):
+    @property
+    def category(self) -> str:
+        return self._category
+
+    @category.setter
+    def category(self, value):
+        self._category = str(value).strip() or "General"
+
+    @property
+    def difficulty(self) -> str:
+        return self._difficulty
+
+    @difficulty.setter
+    def difficulty(self, value):
+        value = str(value).strip().lower()
+        if value not in DIFFICULTIES:
+            raise ValueError(f"difficulty must be one of {', '.join(DIFFICULTIES)}")
+        self._difficulty = value
+
+    # ---- behaviour every child must override (polymorphism) ----
+    def check_answer(self, answer) -> bool:
         raise NotImplementedError("Child classes must implement check_answer()")
 
-    def points(self):
+    def points(self) -> int:
         raise NotImplementedError("Child classes must implement points()")
 
-    def display(self):
+    def display(self) -> list[str]:
+        """Lines to show: first the question, then the answer options."""
         raise NotImplementedError("Child classes must implement display()")
 
-    def choices(self):
-        """Valid inputs the user may type for this question."""
+    def choices(self) -> list[str]:
+        """Valid answers the player may type."""
         raise NotImplementedError("Child classes must implement choices()")
 
-    def correct_text(self):
-        return str(self.correct_answer)
+    def answer_label(self, answer) -> str:
+        """Human-readable form of a given answer (for the review)."""
+        return str(answer)
 
-    def to_dict(self):
+    # ---- persistence ----
+    def to_dict(self) -> dict:
         return {
             "type": self.__class__.__name__,
             "text": self.text,
@@ -48,186 +117,382 @@ class Question:
             "correct_answer": self.correct_answer,
         }
 
-    @staticmethod
-    def from_dict(data):
-        """Factory: build the right child object from a dict (file or API)."""
-        kind = data.get("type")
-        if kind == "MultipleChoice":
-            return MultipleChoice.from_dict(data)
-        if kind == "TrueFalse":
-            return TrueFalse.from_dict(data)
-        raise ValueError(f"unknown question type: {kind}")
+    @classmethod
+    def from_dict(cls, data: dict) -> "Question":
+        """Factory: build the right child class from a dict (ValueError if bad)."""
+        if not isinstance(data, dict):
+            raise ValueError("a question must be an object")
+        target = Question._registry.get(data.get("type"))
+        if target is None:
+            raise ValueError(f"unknown question type {data.get('type')!r}")
+        try:
+            return target._build(data)
+        except KeyError as exc:
+            raise ValueError(f"missing field {exc}") from None
+
+    @classmethod
+    def _build(cls, data: dict) -> "Question":
+        raise NotImplementedError
 
     def __str__(self):
         return f"[{self.__class__.__name__}] {self.text}"
 
+    def __repr__(self):
+        return (f"{self.__class__.__name__}(text={self.text!r}, "
+                f"category={self.category!r}, difficulty={self.difficulty!r})")
+
 
 class MultipleChoice(Question):
-    """Four options, worth 2 points."""
+    """Four options, one correct. Worth 2 points."""
+
+    POINTS = 2
 
     def __init__(self, text, category, difficulty, options, correct_answer):
         super().__init__(text, category, difficulty, correct_answer)
         self.options = options
-        if correct_answer not in self.options:
-            raise ValueError("correct answer must be one of the options")
+        self.correct_answer = str(correct_answer).strip()
+        if self.correct_answer not in self.options:
+            raise ValueError("the correct answer must be one of the options")
 
     @property
-    def options(self):
-        return self._options
+    def options(self) -> list[str]:
+        return list(self._options)
 
     @options.setter
     def options(self, value):
-        if len(value) != 4:
-            raise ValueError("a multiple choice question needs exactly 4 options")
-        self._options = list(value)
-
-    def check_answer(self, answer):
-        """answer is the option number as text: '1'..'4'."""
         try:
-            return self.options[int(answer) - 1] == self.correct_answer
-        except (ValueError, IndexError):
-            return False
+            cleaned = [str(option).strip() for option in value]
+        except TypeError:
+            raise ValueError("options must be a list") from None
+        if len(cleaned) != 4 or any(not o for o in cleaned) or len(set(cleaned)) != 4:
+            raise ValueError("a multiple-choice question needs 4 different, non-empty options")
+        self._options = cleaned
 
-    def points(self):
-        return 2
+    def check_answer(self, answer) -> bool:
+        """`answer` is the option NUMBER (1-4) as typed by the player."""
+        text = str(answer).strip()
+        if text.isdigit() and 1 <= int(text) <= 4:
+            return self.options[int(text) - 1] == self.correct_answer
+        return text == self.correct_answer
 
-    def display(self):
-        lines = [self.text]
-        for i, option in enumerate(self.options, 1):
-            lines.append(f"  {i}. {option}")
-        return "\n".join(lines)
+    def points(self) -> int:
+        return self.POINTS
 
-    def choices(self):
+    def display(self) -> list[str]:
+        return [self.text] + [f"{i}) {option}" for i, option in enumerate(self.options, 1)]
+
+    def choices(self) -> list[str]:
         return ["1", "2", "3", "4"]
 
-    def to_dict(self):
+    def answer_label(self, answer) -> str:
+        text = str(answer).strip()
+        if text.isdigit() and 1 <= int(text) <= 4:
+            return f"{text}) {self.options[int(text) - 1]}"
+        return text
+
+    def to_dict(self) -> dict:
         data = super().to_dict()
         data["options"] = self.options
         return data
 
     @classmethod
-    def from_dict(cls, data):
+    def _build(cls, data):
         return cls(data["text"], data.get("category", "General"),
-                   data.get("difficulty", "easy"),
-                   data["options"], data["correct_answer"])
+                   data.get("difficulty", "easy"), data["options"], data["correct_answer"])
 
 
 class TrueFalse(Question):
-    """True/False question, worth 1 point."""
+    """A statement that is either true or false. Worth 1 point."""
 
-    def __init__(self, text, category, difficulty, correct_answer):
-        if not isinstance(correct_answer, bool):
-            raise ValueError("correct answer must be True or False")
-        super().__init__(text, category, difficulty, correct_answer)
+    POINTS = 1
 
-    def check_answer(self, answer):
-        """answer: '1' means True, '2' means False."""
-        return (answer == "1") == self.correct_answer
+    @property
+    def correct_answer(self) -> bool:
+        return self._correct_answer
 
-    def points(self):
-        return 1
+    @correct_answer.setter
+    def correct_answer(self, value):
+        self._correct_answer = _to_bool(value)
 
-    def display(self):
-        return f"{self.text}\n  1. True\n  2. False"
+    def check_answer(self, answer) -> bool:
+        try:
+            return _to_bool(answer) == self.correct_answer
+        except ValueError:
+            return False
 
-    def choices(self):
-        return ["1", "2"]
+    def points(self) -> int:
+        return self.POINTS
 
-    def correct_text(self):
-        return "True" if self.correct_answer else "False"
+    def display(self) -> list[str]:
+        return [self.text]
+
+    def choices(self) -> list[str]:
+        return ["True", "False"]
 
     @classmethod
-    def from_dict(cls, data):
+    def _build(cls, data):
         return cls(data["text"], data.get("category", "General"),
                    data.get("difficulty", "easy"), data["correct_answer"])
 
 
-class Player:
-    """A player and the history of his/her results."""
+# --------------------------------------------------------------------------
+# Results and players
+# --------------------------------------------------------------------------
+class QuizResult:
+    """The outcome of one finished quiz."""
 
-    def __init__(self, name, history=None):
+    def __init__(self, name, score, max_score, date: datetime | None = None):
         self.name = name
-        self.history = history or []   # list of result dicts
+        self.max_score = max_score
+        self.score = score
+        if self.score > self.max_score:
+            raise ValueError("score cannot be larger than the maximum score")
+        self.date = date or datetime.now()
 
-    def add_result(self, score, total):
-        percent = round(score / total * 100) if total else 0
-        record = {"name": self.name, "score": score, "total": total,
-                  "percent": percent, "date": datetime.now().date().isoformat()}
-        self.history.append(record)
-        return record
+    @property
+    def name(self) -> str:
+        return self._name
 
-    def best_score(self):
-        return max(self.history, key=lambda r: r["percent"], default=None)
+    @name.setter
+    def name(self, value):
+        value = str(value).strip()
+        if not value:
+            raise ValueError("player name must not be empty")
+        self._name = value
 
-    def average(self):
+    @property
+    def score(self) -> int:
+        return self._score
+
+    @score.setter
+    def score(self, value):
+        if int(value) < 0:
+            raise ValueError("score must not be negative")
+        self._score = int(value)
+
+    @property
+    def max_score(self) -> int:
+        return self._max_score
+
+    @max_score.setter
+    def max_score(self, value):
+        if int(value) < 0:
+            raise ValueError("maximum score must not be negative")
+        self._max_score = int(value)
+
+    @property
+    def percent(self) -> float:
+        """Points earned divided by the points available in that quiz."""
+        return round(100 * self.score / self.max_score, 1) if self.max_score else 0.0
+
+    def to_dict(self) -> dict:
+        return {
+            "name": self.name,
+            "score": self.score,
+            "max_score": self.max_score,
+            "percent": self.percent,
+            "date": self.date.isoformat(timespec="seconds"),
+        }
+
+    @classmethod
+    def from_dict(cls, data: dict) -> "QuizResult":
+        try:
+            return cls(data["name"], data["score"], data["max_score"],
+                       datetime.fromisoformat(data["date"]))
+        except (KeyError, TypeError) as exc:
+            raise ValueError(f"bad result record: {exc}") from None
+
+    def __str__(self):
+        return f"{self.name}: {self.score}/{self.max_score} ({self.percent:.0f}%)"
+
+    def __repr__(self):
+        return f"QuizResult(name={self.name!r}, score={self.score}, max_score={self.max_score})"
+
+
+class Player:
+    """A player and the history of that player's results."""
+
+    def __init__(self, name, history: list[QuizResult] | None = None):
+        self.name = name
+        self.history = list(history or [])
+
+    @property
+    def name(self) -> str:
+        return self._name
+
+    @name.setter
+    def name(self, value):
+        value = str(value).strip()
+        if not value:
+            raise ValueError("player name must not be empty")
+        self._name = value
+
+    def add_result(self, result: QuizResult) -> None:
+        self.history.append(result)
+
+    def best_score(self) -> QuizResult | None:
+        return max(self.history, key=lambda r: (r.percent, r.score), default=None)
+
+    def average(self) -> float:
         if not self.history:
-            return 0
-        return sum(r["percent"] for r in self.history) / len(self.history)
+            return 0.0
+        return round(sum(r.percent for r in self.history) / len(self.history), 1)
+
+    def __str__(self):
+        return f"{self.name} ({len(self.history)} quizzes)"
+
+    def __repr__(self):
+        return f"Player(name={self.name!r}, games={len(self.history)})"
+
+
+# --------------------------------------------------------------------------
+# Manager classes
+# --------------------------------------------------------------------------
+class Quiz:
+    """The question bank and the logic of taking a quiz."""
+
+    def __init__(self):
+        self.questions: list[Question] = []
+
+    # ---- loading / saving ----
+    def load_local(self) -> int:
+        """Read data/questions.json. Bad entries are skipped with a warning."""
+        self.questions.clear()
+        skipped = 0
+        for item in storage.load_list("questions.json"):
+            try:
+                question = Question.from_dict(item)
+            except ValueError:
+                skipped += 1
+                continue
+            self.add_question(question, save=False)
+        if skipped:
+            storage.warn(f"{skipped} invalid question(s) in questions.json were skipped.")
+        return len(self.questions)
+
+    def save(self) -> bool:
+        return storage.save_json("questions.json", [q.to_dict() for q in self.questions])
+
+    def load_online(self, amount: int = 5, difficulty: str | None = None) -> tuple[int, int]:
+        """Fetch questions from the internet. Returns (added, received)."""
+        try:
+            items = api.fetch_questions(amount, difficulty)
+        except api.ApiError as exc:
+            raise OnlineUnavailableError(str(exc)) from exc
+        added = 0
+        for item in items:
+            try:
+                question = Question.from_dict(item)
+            except ValueError:
+                continue
+            if self.add_question(question, save=False):
+                added += 1
+        if added:
+            self.save()
+        return added, len(items)
+
+    # ---- bank management ----
+    def add_question(self, question: Question, save: bool = True) -> bool:
+        """Add a question unless the same text exists already."""
+        if any(q.text.lower() == question.text.lower() for q in self.questions):
+            return False
+        self.questions.append(question)
+        if save:
+            self.save()
+        return True
+
+    def pick(self, n: int) -> list[Question]:
+        """Random questions without repetition (all of them if n is too big)."""
+        if n < 1:
+            raise ValueError("the number of questions must be at least 1")
+        return random.sample(self.questions, min(n, len(self.questions)))
+
+    # ---- running a quiz ----
+    def run(self, player: Player, count: int, ask, feedback, notify=None):
+        """Run a quiz. `ask(question, number, total)` returns the answer text,
+        `feedback(question, correct, earned)` shows the verdict.
+        Returns (QuizResult, review) where review lists every question."""
+        if not self.questions:
+            raise QuizError("The question bank is empty - add or download questions first.")
+        if count > len(self.questions) and notify:
+            notify(f"Only {len(self.questions)} questions are available - using all of them.")
+        chosen = self.pick(count)
+
+        score = max_score = 0
+        review = []
+        for number, question in enumerate(chosen, 1):
+            answer = ask(question, number, len(chosen))
+            correct = question.check_answer(answer)       # polymorphism
+            earned = question.points() if correct else 0  # polymorphism
+            score += earned
+            max_score += question.points()
+            feedback(question, correct, earned)
+            review.append((question, answer, correct, earned))
+
+        result = QuizResult(player.name, score, max_score)
+        player.add_result(result)
+        return result, review
+
+    def __str__(self):
+        return f"Quiz with {len(self.questions)} questions"
+
+    def __repr__(self):
+        return f"Quiz(questions={len(self.questions)})"
 
 
 class Leaderboard:
-    """Stores all results and returns the best ones."""
+    """Every saved result: ranking, per-player history and score statistics."""
 
-    def __init__(self, records=None):
-        self.records = records or []
+    def __init__(self, results: list[QuizResult] | None = None):
+        self.results = list(results or [])
 
-    def add(self, record):
-        self.records.append(record)
-
-    def top(self, n=10):
-        ranked = sorted(self.records, key=lambda r: (-r["percent"], -r["score"], r["date"]))
-        return ranked[:n]
-
-    def player_history(self, name):
-        return [r for r in self.records if r["name"].lower() == name.lower()]
-
-
-class Quiz:
-    """Question bank + running a quiz."""
-
-    def __init__(self, questions=None):
-        self.questions = questions or []
-
-    def add(self, question):
-        """Add a question unless one with the same text already exists."""
-        if any(q.text == question.text for q in self.questions):
-            return False
-        self.questions.append(question)
-        return True
-
-    def load_local(self, dict_list):
-        """Build objects from a list of dicts; bad items are skipped. Returns skipped count."""
-        skipped = 0
-        for item in dict_list:
+    @classmethod
+    def load(cls) -> "Leaderboard":
+        board, skipped = cls(), 0
+        for item in storage.load_list("scores.json"):
             try:
-                self.add(Question.from_dict(item))
-            except (ValueError, KeyError, TypeError):
+                board.results.append(QuizResult.from_dict(item))
+            except ValueError:
                 skipped += 1
-        return skipped
+        if skipped:
+            storage.warn(f"{skipped} invalid result(s) in scores.json were skipped.")
+        return board
 
-    def load_online(self, dict_list):
-        """Same path as local: dicts from api.py -> objects. Returns number added."""
-        before = len(self.questions)
-        self.load_local(dict_list)
-        return len(self.questions) - before
+    def save(self) -> bool:
+        return storage.save_json("scores.json", [r.to_dict() for r in self.results])
 
-    def pick(self, n):
-        """Random questions without repeats (all of them if n is too big)."""
-        return random.sample(self.questions, min(n, len(self.questions)))
+    def add(self, result: QuizResult) -> None:
+        self.results.append(result)
 
-    def run(self, player, count, ui):
-        """Run one quiz. `ui` provides ask_question / success / error / warning."""
-        chosen = self.pick(count)
-        if count > len(self.questions):
-            ui.warning(f"Only {len(self.questions)} questions available - using all of them.")
-        score = total = 0
-        for number, question in enumerate(chosen, 1):
-            total += question.points()
-            answer = ui.ask_question(number, len(chosen), question)
-            if question.check_answer(answer):          # polymorphism
-                score += question.points()
-                ui.success(f"Correct! +{question.points()}")
-            else:
-                ui.error(f"Wrong. Correct answer: {question.correct_text()}")
-        record = player.add_result(score, total)
-        return record
+    def _ranked(self) -> list[QuizResult]:
+        return sorted(self.results, key=lambda r: (-r.percent, -r.score, r.date))
+
+    def top(self, n: int = 10) -> list[QuizResult]:
+        return self._ranked()[:n]
+
+    def rank_of(self, result: QuizResult) -> int:
+        return next(i for i, r in enumerate(self._ranked(), 1) if r is result)
+
+    def player(self, name: str) -> Player:
+        """A Player whose history is rebuilt from the saved results."""
+        history = [r for r in self.results if r.name.lower() == name.strip().lower()]
+        return Player(name, sorted(history, key=lambda r: r.date))
+
+    def percentages(self) -> list[float]:
+        return [r.percent for r in self.results]
+
+    def distribution(self) -> list[int]:
+        """How many results fall into 0-9, 10-19, ... 90-100 (10 bins)."""
+        counts = [0] * 10
+        for percent in self.percentages():
+            counts[min(int(percent // 10), 9)] += 1
+        return counts
+
+    def __len__(self):
+        return len(self.results)
+
+    def __str__(self):
+        return f"Leaderboard with {len(self.results)} results"
+
+    def __repr__(self):
+        return f"Leaderboard(results={len(self.results)})"

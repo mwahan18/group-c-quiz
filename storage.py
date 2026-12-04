@@ -1,41 +1,62 @@
-"""All file reading / writing."""
+"""File access for the Online Quiz.
+
+Every read and write goes through this module. Problems (missing or damaged
+files) never crash the program: they are collected as warnings that the UI
+prints, and the caller receives a safe default value instead.
+"""
 import json
+import os
 from pathlib import Path
 
-DATA_DIR = Path(__file__).parent / "data"
+DATA_DIR = Path(__file__).parent / "data"  # relative to THIS file, not the terminal
+WARNINGS: list[str] = []
 
 
-def load_json(filename, default):
-    """Read JSON; if the file is missing or broken return `default`."""
+def warn(message: str) -> None:
+    """Remember a warning so the UI can show it later."""
+    WARNINGS.append(message)
+
+
+def pop_warnings() -> list[str]:
+    """Return all collected warnings and clear the list."""
+    messages = WARNINGS[:]
+    WARNINGS.clear()
+    return messages
+
+
+def load_json(filename: str, default):
+    """Read a JSON file. If it is missing or damaged, return `default`."""
+    path = DATA_DIR / filename
     try:
-        with open(DATA_DIR / filename, "r", encoding="utf-8") as f:
+        with open(path, "r", encoding="utf-8") as f:
             return json.load(f)
     except FileNotFoundError:
-        return default
-    except json.JSONDecodeError:
-        print(f"Warning: {filename} is damaged, starting with empty data.")
-        return default
+        warn(f"data/{filename} was not found - starting with default data.")
+    except ValueError:  # JSONDecodeError and UnicodeDecodeError
+        warn(f"data/{filename} is damaged - starting with default data.")
+    except OSError as exc:
+        warn(f"data/{filename} could not be read ({exc.strerror}).")
+    return default
 
 
-def save_json(filename, data):
-    DATA_DIR.mkdir(exist_ok=True)
-    with open(DATA_DIR / filename, "w", encoding="utf-8") as f:
-        json.dump(data, f, indent=2, ensure_ascii=False)
+def load_list(filename: str) -> list:
+    """Like load_json, but guarantees that a list comes back."""
+    data = load_json(filename, [])
+    if not isinstance(data, list):
+        warn(f"data/{filename} has an unexpected format - ignoring it.")
+        return []
+    return data
 
 
-def load_questions():
-    data = load_json("questions.json", [])
-    return data if isinstance(data, list) else []
-
-
-def save_questions(questions):
-    save_json("questions.json", [q.to_dict() for q in questions])
-
-
-def load_scores():
-    data = load_json("scores.json", [])
-    return data if isinstance(data, list) else []
-
-
-def save_scores(records):
-    save_json("scores.json", records)
+def save_json(filename: str, data) -> bool:
+    """Write JSON safely (temp file + replace). Returns True on success."""
+    tmp_path = DATA_DIR / f"{filename}.tmp"
+    try:
+        DATA_DIR.mkdir(exist_ok=True)
+        with open(tmp_path, "w", encoding="utf-8") as f:  # "w" replaces the whole file
+            json.dump(data, f, indent=2, ensure_ascii=False)
+        os.replace(tmp_path, DATA_DIR / filename)
+        return True
+    except OSError as exc:
+        warn(f"data/{filename} could not be saved ({exc.strerror}).")
+        return False

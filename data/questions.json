@@ -1,14 +1,148 @@
 [
-  {"type": "MultipleChoice", "text": "Which keyword defines a function in Python?", "category": "Python", "difficulty": "easy", "options": ["func", "def", "lambda", "fn"], "correct_answer": "def"},
-  {"type": "MultipleChoice", "text": "Which of these is a mutable type?", "category": "Python", "difficulty": "easy", "options": ["tuple", "str", "list", "int"], "correct_answer": "list"},
-  {"type": "MultipleChoice", "text": "What does len([1, 2, 3]) return?", "category": "Python", "difficulty": "easy", "options": ["2", "3", "4", "1"], "correct_answer": "3"},
-  {"type": "MultipleChoice", "text": "Which symbol starts a comment in Python?", "category": "Python", "difficulty": "easy", "options": ["//", "#", "--", "/*"], "correct_answer": "#"},
-  {"type": "MultipleChoice", "text": "Which function reads user input in Python 3?", "category": "Python", "difficulty": "easy", "options": ["scan()", "read()", "input()", "get()"], "correct_answer": "input()"},
-  {"type": "MultipleChoice", "text": "What is the result of 7 // 2?", "category": "Python", "difficulty": "medium", "options": ["3.5", "3", "4", "2"], "correct_answer": "3"},
-  {"type": "MultipleChoice", "text": "Which command creates a new Git branch and switches to it?", "category": "Git", "difficulty": "medium", "options": ["git branch -d x", "git checkout -b x", "git merge x", "git clone x"], "correct_answer": "git checkout -b x"},
-  {"type": "MultipleChoice", "text": "Which keyword is used for inheritance syntax class B(A)? What does A represent?", "category": "OOP", "difficulty": "medium", "options": ["Child class", "Parent class", "Module", "Property"], "correct_answer": "Parent class"},
-  {"type": "TrueFalse", "text": "A tuple is mutable.", "category": "Python", "difficulty": "easy", "correct_answer": false},
-  {"type": "TrueFalse", "text": "A Python dictionary stores key-value pairs.", "category": "Python", "difficulty": "easy", "correct_answer": true},
-  {"type": "TrueFalse", "text": "super() is used to call a method of the parent class.", "category": "OOP", "difficulty": "medium", "correct_answer": true},
-  {"type": "TrueFalse", "text": "Opening a file with mode 'a' erases its old content.", "category": "Files", "difficulty": "medium", "correct_answer": false}
+  {
+    "type": "MultipleChoice",
+    "text": "Which keyword defines a function in Python?",
+    "category": "Python",
+    "difficulty": "easy",
+    "correct_answer": "def",
+    "options": [
+      "func",
+      "def",
+      "lambda",
+      "fn"
+    ]
+  },
+  {
+    "type": "TrueFalse",
+    "text": "A tuple is mutable.",
+    "category": "Python",
+    "difficulty": "easy",
+    "correct_answer": false
+  },
+  {
+    "type": "MultipleChoice",
+    "text": "What does len([1, 2, 3]) return?",
+    "category": "Python",
+    "difficulty": "easy",
+    "correct_answer": "3",
+    "options": [
+      "2",
+      "3",
+      "4",
+      "1"
+    ]
+  },
+  {
+    "type": "MultipleChoice",
+    "text": "Which module is used to work with JSON files?",
+    "category": "Python",
+    "difficulty": "easy",
+    "correct_answer": "json",
+    "options": [
+      "csv",
+      "pickle",
+      "json",
+      "os"
+    ]
+  },
+  {
+    "type": "TrueFalse",
+    "text": "In Python, indentation is part of the syntax.",
+    "category": "Python",
+    "difficulty": "easy",
+    "correct_answer": true
+  },
+  {
+    "type": "MultipleChoice",
+    "text": "Which method adds an item to the end of a list?",
+    "category": "Python",
+    "difficulty": "easy",
+    "correct_answer": "append()",
+    "options": [
+      "add()",
+      "push()",
+      "append()",
+      "insert_end()"
+    ]
+  },
+  {
+    "type": "TrueFalse",
+    "text": "A Python dictionary can contain duplicate keys.",
+    "category": "Python",
+    "difficulty": "medium",
+    "correct_answer": false
+  },
+  {
+    "type": "MultipleChoice",
+    "text": "What does super() give you inside a child class?",
+    "category": "OOP",
+    "difficulty": "medium",
+    "correct_answer": "Access to the parent class",
+    "options": [
+      "A copy of the object",
+      "Access to the parent class",
+      "The module name",
+      "A new instance"
+    ]
+  },
+  {
+    "type": "TrueFalse",
+    "text": "Polymorphism lets different classes provide their own version of the same method.",
+    "category": "OOP",
+    "difficulty": "medium",
+    "correct_answer": true
+  },
+  {
+    "type": "MultipleChoice",
+    "text": "Which decorator turns a method into a read-only attribute?",
+    "category": "OOP",
+    "difficulty": "medium",
+    "correct_answer": "@property",
+    "options": [
+      "@staticmethod",
+      "@classmethod",
+      "@property",
+      "@abstractmethod"
+    ]
+  },
+  {
+    "type": "MultipleChoice",
+    "text": "Which Git command uploads your commits to GitHub?",
+    "category": "Git",
+    "difficulty": "easy",
+    "correct_answer": "git push",
+    "options": [
+      "git pull",
+      "git push",
+      "git clone",
+      "git fetch"
+    ]
+  },
+  {
+    "type": "TrueFalse",
+    "text": "You should commit directly to main when working in a team.",
+    "category": "Git",
+    "difficulty": "easy",
+    "correct_answer": false
+  },
+  {
+    "type": "MultipleChoice",
+    "text": "What is the result of 7 // 2 in Python?",
+    "category": "Python",
+    "difficulty": "medium",
+    "correct_answer": "3",
+    "options": [
+      "3.5",
+      "4",
+      "3",
+      "2"
+    ]
+  },
+  {
+    "type": "TrueFalse",
+    "text": "The requests library needs a timeout to avoid hanging without internet.",
+    "category": "Python",
+    "difficulty": "hard",
+    "correct_answer": true
+  }
 ]
